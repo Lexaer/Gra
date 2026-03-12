@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>绑定设备</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" class="page">
+<div class="header">
+<div>
+<h1 class="title">绑定设备</h1>
+<p class="subtitle">通过 ProductKey + MAC 绑定设备</p>
+</div>
+<a class="nav-link" href="devices.html">返回设备列表</a>
+</div>
+
+<div class="card">
+<h2>绑定信息</h2>
+<div class="row">
+<input v-model="productKey" placeholder="产品 Product Key">
+<input v-model="mac" placeholder="设备 MAC（如 accf2350d446）">
+</div>
+<div class="row">
+<input v-model="productSecret" placeholder="产品 Product Secret（仅调试）">
+<input v-model="devAlias" placeholder="设备别名（可选）">
+</div>
+<div class="row">
+<input v-model="remark" placeholder="备注（可选）">
+<label style="display:flex;align-items:center;gap:6px;">
+<input type="checkbox" v-model="setOwner"> 设为Owner
+</label>
+</div>
+<div class="row">
+<button class="success" @click="bindDevice">绑定设备</button>
+<button class="secondary" @click="back">返回</button>
+</div>
+<div class="tip" v-if="message" :class="ok ? 'ok' : 'err'">{{ message }}</div>
+</div>
+
+<div class="card">
+<h2>日志</h2>
+<div class="log" id="log">{{ logs.join('\n') }}</div>
+</div>
+</div>
+
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/crypto-js@4.2.0/crypto-js.min.js"></script>
+<script src="common.js"></script>
+<script>
+const { createApp } = Vue
+createApp({
+data(){
+return {
+productKey: '',
+mac: '',
+productSecret: '',
+devAlias: '',
+remark: '',
+setOwner: false,
+message: '',
+ok: false,
+logs: []
+}
+},
+methods:{
+appendLog(text){
+this.logs.push(text)
+this.$nextTick(()=>{
+const e = document.getElementById('log')
+if(e){
+e.scrollTop = e.scrollHeight
+}
+})
+},
+checkAuth(){
+if(!getToken()){
+location.href = 'index.html'
+}
+},
+async bindDevice(){
+this.message = ''
+if(!this.productKey || !this.mac || !this.productSecret){
+this.ok = false
+this.message = '请填写 ProductKey、MAC、ProductSecret'
+return
+}
+try{
+const timestamp = String(Math.floor(Date.now() / 1000))
+const signature = CryptoJS.MD5(this.productSecret + timestamp).toString().toLowerCase()
+const payload = {
+product_key: this.productKey.trim(),
+mac: this.mac.trim().toLowerCase()
+}
+if(this.remark && this.remark.trim()){
+payload.remark = this.remark.trim()
+}
+if(this.devAlias && this.devAlias.trim()){
+payload.dev_alias = this.devAlias.trim()
+}
+if(this.setOwner){
+payload.set_owner = 1
+}
+
+const data = await apiRequest('https://api.gizwits.com/app/bind_mac', {
+method:'POST',
+headers:{
+'Content-Type':'application/json',
+'X-Gizwits-Timestamp': timestamp,
+'X-Gizwits-Signature': signature
+},
+body: JSON.stringify(payload)
+})
+this.appendLog('绑定返回：' + JSON.stringify(data))
+if(data && data.did && !data.error_code){
+this.ok = true
+this.message = '绑定成功，正在返回设备列表...'
+setTimeout(()=>{ location.href = 'devices.html' }, 800)
+}else if(data && data.did){
+this.ok = true
+this.message = '绑定成功，正在返回设备列表...'
+setTimeout(()=>{ location.href = 'devices.html' }, 800)
+}else{
+this.ok = false
+this.message = data.error_message ? ('绑定失败：' + data.error_message) : '绑定失败'
+}
+}catch(error){
+this.ok = false
+this.message = '绑定失败：网络或接口异常'
+this.appendLog('绑定异常：' + error.message)
+}
+},
+back(){
+location.href = 'devices.html'
+}
+},
+mounted(){
+this.checkAuth()
+}
+}).mount('#app')
+</script>
+</body>
+</html>

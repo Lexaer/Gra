@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>设备详情</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" class="page">
+<div class="header">
+<div>
+<h1 class="title">设备详情</h1>
+<p class="subtitle">在线设备可查看状态并执行控制</p>
+</div>
+<a class="nav-link" href="devices.html">返回设备列表</a>
+</div>
+
+<div class="card" v-if="device">
+<h2>当前设备</h2>
+<div class="kv">名称：{{ device.dev_alias || device.product_name || '未命名设备' }}</div>
+<div class="kv">DID：{{ device.did }}</div>
+<div class="kv">在线：{{ device.is_online ? '在线' : '离线' }}</div>
+<div class="kv">连接：{{ wsConnected ? (wsAuthed ? 'WebSocket已认证' : 'WebSocket已连接(未认证)') : 'WebSocket未连接' }}</div>
+</div>
+
+<div class="card">
+<h2>设备控制</h2>
+<div class="control-panel">
+<div class="control-item">
+<div class="control-title">总控</div>
+<div class="switch-row">
+<span>总控</span>
+<label class="switch">
+<input type="checkbox" v-model="controlSwitches.All_control" @change="onToggleSwitch('All_control')">
+<span class="switch-slider"></span>
+</label>
+<span class="switch-state">{{ controlSwitches.All_control ? '1(开)' : '0(关)' }}</span>
+</div>
+</div>
+
+<div class="control-item">
+<div class="control-title">水泵 / 通风 / 加热 / 报警</div>
+<div class="switch-grid">
+<div class="switch-row">
+<span>水泵</span>
+<label class="switch">
+<input type="checkbox" v-model="controlSwitches.Water" @change="onToggleSwitch('Water')">
+<span class="switch-slider"></span>
+</label>
+<span class="switch-state">{{ controlSwitches.Water ? '1(开)' : '0(关)' }}</span>
+</div>
+<div class="switch-row">
+<span>通风</span>
+<label class="switch">
+<input type="checkbox" v-model="controlSwitches.Fan" @change="onToggleSwitch('Fan')">
+<span class="switch-slider"></span>
+</label>
+<span class="switch-state">{{ controlSwitches.Fan ? '1(开)' : '0(关)' }}</span>
+</div>
+<div class="switch-row">
+<span>加热</span>
+<label class="switch">
+<input type="checkbox" v-model="controlSwitches.hot" @change="onToggleSwitch('hot')">
+<span class="switch-slider"></span>
+</label>
+<span class="switch-state">{{ controlSwitches.hot ? '1(开)' : '0(关)' }}</span>
+</div>
+<div class="switch-row">
+<span>报警</span>
+<label class="switch">
+<input type="checkbox" v-model="controlSwitches.Voice" @change="onToggleSwitch('Voice')">
+<span class="switch-slider"></span>
+</label>
+<span class="switch-state">{{ controlSwitches.Voice ? '1(开)' : '0(关)' }}</span>
+</div>
+</div>
+</div>
+
+<div class="control-item">
+<div class="control-title">LED</div>
+<div class="row">
+<label>LED模式</label>
+<select v-model.number="ledLevel" class="value-select">
+<option :value="0">关闭</option>
+<option :value="1">低</option>
+<option :value="2">中</option>
+<option :value="3">强</option>
+</select>
+<button class="btn-pill" @click="setLedLevel">设置LED</button>
+<!-- <span class="switch-state">当前：{{ ledLevelText }}</span> -->
+</div>
+</div>
+</div>
+</div>
+
+<div class="card">
+<h2>阈值设置</h2>
+<div class="threshold-grid">
+<div class="threshold-item" v-for="item in thresholdItems" :key="item.key">
+<div class="threshold-top">
+<strong>{{ item.label }}</strong>
+<span class="threshold-unit">范围：{{ item.min }} ~ {{ item.max }} {{ item.unit }}</span>
+</div>
+<div class="row threshold-slider-row">
+<input class="slider" type="range" :min="item.min" :max="item.max" :step="item.step" v-model.number="item.value">
+<input class="value-input" type="number" :min="item.min" :max="item.max" :step="item.step" v-model.number="item.value">
+<button class="success" @click="applyThreshold(item)">设置</button>
+</div>
+</div>
+</div>
+</div>
+
+<div class="card">
+<h2>传感器数据</h2>
+<div v-if="sensorItems.length===0" class="tip">暂无数据</div>
+<div v-else class="sensor-grid">
+<div class="sensor-item" v-for="item in sensorItems" :key="item.key">
+<div class="sensor-name">{{ item.label }}</div>
+<div class="sensor-value">{{ item.value }} <span>{{ item.unit }}</span></div>
+</div>
+</div>
+</div>
+
+<div class="card">
+<h2>日志</h2>
+<div class="log" id="log">{{ logs.join('\n') }}</div>
+</div>
+</div>
+
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script src="common.js"></script>
+<script>
+const { createApp } = Vue
+createApp({
+data(){
+return {
+device: null,
+status: null,
+thresholdItems:[
+{ key:'temp', label:'温度阈值', unit:'°C', min:0, max:55, step:1, value:25 },
+{ key:'humi', label:'湿度阈值', unit:'%', min:0, max:100, step:1, value:60 },
+{ key:'light', label:'光照阈值', unit:'lx', min:0, max:100, step:1, value:50 },
+{ key:'co2', label:'CO2阈值', unit:'ppm', min:0, max:100, step:1, value:50 },
+{ key:'soil', label:'土壤湿度阈值', unit:'%', min:0, max:100, step:1, value:40 }
+],
+controlSwitches:{
+All_control:false,
+Water:false,
+Fan:false,
+hot:false,
+Voice:false
+},
+logs: [],
+wsClient: null,
+wsConnected: false,
+wsAuthed: false,
+reconnectTimer: null,
+reqSn: 1,
+ledLevel: 0
+}
+},
+computed:{
+ledLevelText(){
+if(this.ledLevel === 0){
+return '关闭'
+}
+if(this.ledLevel === 1){
+return '低'
+}
+if(this.ledLevel === 2){
+return '中'
+}
+if(this.ledLevel === 3){
+return '强'
+}
+return '未知'
+},
+sensorItems(){
+if(!this.status){
+return []
+}
+const mapping = [
+{ key:'Temp', label:'温度', unit:'°C' },
+{ key:'Humi', label:'湿度', unit:'%' },
+{ key:'CO2', label:'CO2', unit:'ppm' },
+{ key:'Light', label:'光照', unit:'lx' },
+{ key:'Soil', label:'土壤湿度', unit:'%' }
+]
+return mapping
+.filter(m => this.status[m.key] !== undefined && this.status[m.key] !== null)
+.map(m => ({ key:m.key, label:m.label, unit:m.unit, value:this.status[m.key] }))
+}
+},
+methods:{
+getAttrValueByCandidates(attr, candidates){
+for(const key of candidates){
+if(Object.prototype.hasOwnProperty.call(attr, key)){
+return attr[key]
+}
+}
+return undefined
+},
+syncThresholdsFromCloud(attr){
+if(!attr){
+return
+}
+for(const item of this.thresholdItems){
+const candidates = [
+item.key,
+item.key.toUpperCase(),
+item.key.charAt(0).toUpperCase() + item.key.slice(1)
+]
+if(item.key === 'co2'){
+candidates.push('CO2')
+}
+const rawValue = this.getAttrValueByCandidates(attr, candidates)
+if(rawValue === undefined || rawValue === null){
+continue
+}
+const cloudValue = Number(rawValue)
+if(Number.isNaN(cloudValue)){
+continue
+}
+let value = cloudValue
+if(value < item.min){
+value = item.min
+}
+if(value > item.max){
+value = item.max
+}
+item.value = value
+}
+},
+appendLog(text){
+this.logs.push(text)
+this.$nextTick(()=>{
+const e = document.getElementById('log')
+if(e){
+e.scrollTop = e.scrollHeight
+}
+})
+},
+checkReady(){
+const user = getUserInfo()
+if(!getToken() || !user || !user.uid){
+location.href = 'index.html'
+return false
+}
+const selected = getCurrentDevice()
+if(!selected || !selected.did){
+location.href = 'devices.html'
+return false
+}
+if(!selected.is_online){
+alert('设备离线，无法进入详情')
+location.href = 'devices.html'
+return false
+}
+this.device = selected
+return true
+},
+nextReqSn(){
+const current = this.reqSn
+this.reqSn += 1
+return current
+},
+clearReconnectTimer(){
+if(this.reconnectTimer){
+clearTimeout(this.reconnectTimer)
+this.reconnectTimer = null
+}
+},
+scheduleReconnect(){
+this.clearReconnectTimer()
+this.reconnectTimer = setTimeout(() => {
+this.connectWs()
+}, 3000)
+},
+applyStatusAttr(attr){
+if(!attr){
+return
+}
+this.status = Object.assign({}, this.status || {}, attr)
+this.syncThresholdsFromCloud(attr)
+if(Object.prototype.hasOwnProperty.call(attr, 'All_control')){
+this.controlSwitches.All_control = Number(attr.All_control) === 1 || attr.All_control === true
+}
+if(Object.prototype.hasOwnProperty.call(attr, 'Water')){
+this.controlSwitches.Water = Number(attr.Water) === 1 || attr.Water === true
+}
+if(Object.prototype.hasOwnProperty.call(attr, 'Fan')){
+this.controlSwitches.Fan = Number(attr.Fan) === 1 || attr.Fan === true
+}
+if(Object.prototype.hasOwnProperty.call(attr, 'hot')){
+this.controlSwitches.hot = Number(attr.hot) === 1 || attr.hot === true
+}
+if(Object.prototype.hasOwnProperty.call(attr, 'Voice')){
+this.controlSwitches.Voice = Number(attr.Voice) === 1 || attr.Voice === true
+}
+const ledRaw = this.getAttrValueByCandidates(attr, ['LED', 'Led', 'led'])
+if(ledRaw !== undefined && ledRaw !== null){
+const ledText = String(ledRaw).trim()
+const ledValue = Number(ledText)
+if(!Number.isNaN(ledValue) && ledValue >= 0 && ledValue <= 3){
+this.ledLevel = ledValue
+}
+}
+},
+extractAttrFromNoti(data){
+if(!data){
+return null
+}
+if(data.attrs){
+return data.attrs
+}
+if(data.attr){
+return data.attr
+}
+if(data.data && typeof data.data === 'object'){
+if(data.data.attrs){
+return data.data.attrs
+}
+if(data.data.attr){
+return data.data.attr
+}
+}
+return null
+},
+sendWsRead(){
+if(!this.wsClient || !this.wsConnected || !this.wsAuthed || !this.device){
+return
+}
+const reqSn = this.nextReqSn()
+this.wsClient.send({
+cmd: 'c2s_read',
+req_sn: reqSn,
+data: {
+did: this.device.did
+}
+})
+this.appendLog('WebSocket读取状态 req_sn=' + reqSn)
+},
+handleWsMessage(message){
+if(!message || !message.cmd){
+return
+}
+if(message.cmd === 'login_res'){
+if(message.data && message.data.success){
+this.wsAuthed = true
+this.appendLog('WebSocket 登录成功')
+this.sendWsRead()
+}else{
+this.wsAuthed = false
+this.appendLog('WebSocket 登录失败')
+}
+return
+}
+if(message.cmd === 'pong'){
+return
+}
+if(message.cmd === 's2c_noti'){
+const attrs = this.extractAttrFromNoti(message.data)
+if(attrs){
+this.applyStatusAttr(attrs)
+this.appendLog('收到设备状态推送')
+}
+return
+}
+if(message.cmd === 's2c_online_status' && message.data && message.data.did === this.device.did){
+this.device.is_online = !!message.data.online
+this.appendLog('设备在线状态：' + (this.device.is_online ? '在线' : '离线'))
+return
+}
+if(message.cmd === 's2c_ack'){
+this.appendLog('收到ACK res_sn=' + (message.res_sn || ''))
+return
+}
+if(message.cmd === 's2c_invalid_msg' && message.data){
+this.appendLog('非法消息：' + (message.data.msg || message.data.error_code || '未知错误'))
+}
+},
+async ensureDeviceWsAddress(){
+if(!this.device || (this.device.host && (this.device.wss_port || this.device.ws_port))){
+return
+}
+try{
+const data = await apiRequest('https://api.gizwits.com/app/bindings')
+const list = Array.isArray(data.devices) ? data.devices : []
+const matched = list.find(item => item.did === this.device.did)
+if(matched){
+this.device = Object.assign({}, this.device, matched)
+saveCurrentDevice(this.device)
+}
+}catch(error){
+this.appendLog('获取设备地址失败：' + error.message)
+}
+},
+async connectWs(){
+if(!this.device){
+return
+}
+await this.ensureDeviceWsAddress()
+const token = getToken()
+const user = getUserInfo()
+if(!token || !user || !user.uid){
+return
+}
+if(this.wsClient){
+this.wsClient.disconnect()
+this.wsClient = null
+}
+try{
+this.wsClient = createGizWsClient({
+device: this.device,
+uid: user.uid,
+token,
+p0Type: 'attrs_v4',
+autoSubscribe: true,
+heartbeatIntervalSec: 30,
+onOpen: () => {
+this.wsConnected = true
+this.wsAuthed = false
+this.appendLog('WebSocket 已连接')
+},
+onClose: () => {
+this.wsConnected = false
+this.wsAuthed = false
+this.appendLog('WebSocket 已断开，3秒后重连')
+this.scheduleReconnect()
+},
+onError: () => {
+this.appendLog('WebSocket 连接异常')
+},
+onMessage: (message) => {
+this.handleWsMessage(message)
+}
+})
+this.wsClient.connect()
+}catch(error){
+this.appendLog('WebSocket 初始化失败：' + error.message)
+}
+},
+normalizeControlAttrs(attrs){
+const boolKeys = ['All_control', 'Water', 'Fan', 'hot', 'Voice']
+const normalized = {}
+for(const key of Object.keys(attrs)){
+const raw = attrs[key]
+if(boolKeys.includes(key)){
+normalized[key] = raw === true || Number(raw) === 1
+}else if(key === 'LED'){
+let ledValue = Number(raw)
+if(Number.isNaN(ledValue)){
+ledValue = Number(this.ledLevel)
+}
+if(Number.isNaN(ledValue) || ledValue < 0){
+ledValue = 0
+}
+if(ledValue > 3){
+ledValue = 3
+}
+normalized[key] = String(ledValue)
+}else{
+normalized[key] = raw
+}
+}
+return normalized
+},
+async control(attrs){
+if(!this.device){
+return
+}
+const normalizedAttrs = this.normalizeControlAttrs(attrs)
+this.appendLog('控制：' + JSON.stringify(normalizedAttrs))
+
+if(this.wsClient && this.wsConnected && this.wsAuthed){
+const reqSn = this.nextReqSn()
+const sent = this.wsClient.send({
+cmd: 'c2s_write',
+req_sn: reqSn,
+data: {
+did: this.device.did,
+attrs: normalizedAttrs
+}
+})
+if(sent){
+this.appendLog('WebSocket下发控制 req_sn=' + reqSn)
+setTimeout(() => {
+this.sendWsRead()
+}, 300)
+return
+}
+}
+
+this.appendLog('WebSocket不可用，改用HTTP控制兜底')
+try{
+const data = await apiRequest(`https://api.gizwits.com/app/control/${this.device.did}`, {
+method:'POST',
+headers:{
+'Content-Type':'application/json'
+},
+body: JSON.stringify({ attrs: normalizedAttrs })
+})
+this.appendLog('HTTP控制返回：' + JSON.stringify(data))
+setTimeout(() => {
+this.sendWsRead()
+}, 300)
+}catch(error){
+this.appendLog('HTTP控制失败：' + error.message)
+}
+},
+onToggleSwitch(key){
+const value = this.controlSwitches[key] ? 1 : 0
+this.control({ [key]: value })
+},
+setLedLevel(){
+let value = Number(this.ledLevel)
+if(Number.isNaN(value)){
+value = 0
+}
+if(value < 0){
+value = 0
+}
+if(value > 3){
+value = 3
+}
+this.ledLevel = value
+this.control({ LED: value })
+},
+applyThreshold(item){
+const min = Number(item.min)
+const max = Number(item.max)
+let value = Number(item.value)
+if(Number.isNaN(value) || Number.isNaN(min) || Number.isNaN(max)){
+this.appendLog(item.label + ' 设置失败：请输入有效数字')
+return
+}
+if(min > max){
+this.appendLog(item.label + ' 设置失败：Min 不能大于 Max')
+return
+}
+if(value < min){
+value = min
+}
+if(value > max){
+value = max
+}
+item.value = value
+this.control({ [item.key]: value })
+}
+},
+mounted(){
+if(!this.checkReady()){
+return
+}
+this.connectWs()
+},
+beforeUnmount(){
+this.clearReconnectTimer()
+if(this.wsClient){
+this.wsClient.disconnect()
+this.wsClient = null
+}
+}
+}).mount('#app')
+</script>
+</body>
+</html>

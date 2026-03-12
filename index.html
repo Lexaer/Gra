@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>温室控制系统 - 登录</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" class="page">
+<div class="header">
+<div>
+<h1 class="title">温室控制系统</h1>
+<p class="subtitle">先注册/登录，再进入设备管理</p>
+</div>
+</div>
+
+<div class="card">
+<h2>账号登录</h2>
+<div class="row">
+<input v-model="username" placeholder="用户名">
+<input v-model="password" type="password" placeholder="密码">
+</div>
+<div class="row">
+<button class="success" @click="register">注册</button>
+<button @click="login">登录</button>
+</div>
+<div class="tip" v-if="message" :class="ok ? 'ok' : 'err'">{{ message }}</div>
+</div>
+
+<div class="card">
+<h2>日志</h2>
+<div class="log" id="log">{{ logs.join('\n') }}</div>
+</div>
+</div>
+
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script src="common.js"></script>
+<script>
+const { createApp } = Vue
+
+createApp({
+data(){
+return {
+username:'',
+password:'',
+message:'',
+ok:false,
+logs:[]
+}
+},
+methods:{
+appendLog(text){
+this.logs.push(text)
+this.$nextTick(()=>{
+const e = document.getElementById('log')
+if(e){
+e.scrollTop = e.scrollHeight
+}
+})
+},
+async register(){
+this.message = ''
+this.appendLog('注册')
+try{
+const data = await apiRequest('https://api.gizwits.com/app/users', {
+method:'POST',
+headers:{
+'Content-Type':'application/json'
+},
+body: JSON.stringify({ username:this.username, password:this.password })
+})
+this.appendLog(JSON.stringify(data))
+if(data.token){
+saveToken(data.token)
+saveUserInfo({
+uid: pickUid(data, this.username),
+username: this.username
+})
+this.ok = true
+this.message = '注册成功'
+}else{
+this.ok = false
+this.message = data.error_message ? ('注册失败：' + data.error_message) : '注册失败'
+}
+}catch(error){
+this.ok = false
+this.message = '注册失败：网络或接口异常'
+this.appendLog('注册异常：' + error.message)
+}
+},
+async login(){
+this.message = ''
+this.appendLog('登录')
+try{
+const data = await apiRequest('https://api.gizwits.com/app/login', {
+method:'POST',
+headers:{
+'Content-Type':'application/json'
+},
+body: JSON.stringify({ username:this.username, password:this.password })
+})
+this.appendLog(JSON.stringify(data))
+if(data.token){
+saveToken(data.token)
+saveUserInfo({
+uid: pickUid(data, this.username),
+username: this.username
+})
+this.ok = true
+this.message = '登录成功，正在进入设备列表...'
+setTimeout(()=>{ location.href='devices.html' }, 600)
+}else{
+this.ok = false
+this.message = data.error_message ? ('登录失败：' + data.error_message) : '登录失败'
+}
+}catch(error){
+this.ok = false
+this.message = '登录失败：网络或接口异常'
+this.appendLog('登录异常：' + error.message)
+}
+}
+},
+mounted(){
+const token = getToken()
+const user = getUserInfo()
+if(token && user && user.uid){
+location.href = 'devices.html'
+}
+}
+}).mount('#app')
+</script>
+</body>
+</html>

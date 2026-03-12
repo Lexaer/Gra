@@ -1,0 +1,36 @@
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Node (if used later)
+node_modules/
+
+# Python cache (if used later)
+__pycache__/
+*.pyc
+
+# Keil / ARM build artifacts
+农业大棚-改flexibleButton/project/Objects/
+农业大棚-改flexibleButton/project/Listings/
+农业大棚-改flexibleButton/project/JLinkLog.txt
+农业大棚-改flexibleButton/project/DebugConfig/*.dbgconf
+
+# Keil user/session files (machine-specific)
+*.uvguix.*
+*.bak
+*.crf
+*.d
+*.lst
+
+# Temp files
+*.tmp
+*.temp
+*.swp
